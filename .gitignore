@@ -1,0 +1,48 @@
+# OS & IDE
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+*.iml
+.vscode/
+*.sublime-workspace
+
+# Environment & Secrets (NEVER commit real credentials)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*firebase-adminsdk*.json
+*service-account*.json
+serviceAccountKey.json
+google-services.json
+GoogleService-Info.plist
+
+# Frontend (Expo / React Native)
+kokankatta-frontend/node_modules/
+kokankatta-frontend/.expo/
+kokankatta-frontend/.expo-shared/
+kokankatta-frontend/dist/
+kokankatta-frontend/web-build/
+kokankatta-frontend/android/
+kokankatta-frontend/ios/
+kokankatta-frontend/npm-debug.*
+kokankatta-frontend/yarn-error.*
+kokankatta-frontend/*.tsbuildinfo
+
+# Backend (Java / Maven / Spring Boot)
+kokankatta-backend/target/
+kokankatta-backend/.mvn/wrapper/maven-wrapper.jar
+kokankatta-backend/logs/
+*.log
+
+# Firebase local emulator cache
+firebase/.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

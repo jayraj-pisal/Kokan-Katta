@@ -1,0 +1,395 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (KokanKatta / Mess Kaku)
+// ===============================================================
+//
+// This security rules file assumes the following Firestore collections
+// and document structures. Spring Boot (Firebase Admin SDK) is the trusted
+// business-data layer and bypasses Security Rules; client writes are locked
+// down to strictly scoped customer self-service operations.
+//
+// Collection: users
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, == doc ID)
+//   - email: string (required, valid email)
+//   - fullName: string (required)
+//   - phone: string (optional/nullable)
+//   - role: string (required, 'ADMIN' | 'CUSTOMER', backend-managed only)
+//   - active: bool (required, backend-managed only)
+//   - fcmToken: string (optional/nullable)
+//   - createdAt: string | timestamp (required, immutable)
+//   - updatedAt: string | timestamp (required)
+//
+// Collection: customer_profiles
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, == doc ID)
+//   - fullName: string (required, string, 2..100 chars)
+//   - phone: string (optional/nullable, 7..20 chars phone pattern)
+//   - address: string (optional/nullable, 0..300 chars)
+//   - mealPreference: string (optional/nullable, 'VEG' | 'NON_VEG' | 'BOTH')
+//   - activeSubscriptionId: string (optional/nullable, immutable to client)
+//   - updatedAt: string | timestamp (required)
+//
+// Collection: food_items (backend/admin-managed catalog)
+// Document ID: {itemId}
+// Fields:
+//   - id, name, marathiName, description, category, mealType, priceInr,
+//     vegetarian, available, imageUrl, tags, updatedAt
+//
+// Collection: daily_menus (backend/admin-managed daily menus)
+// Document ID: {menuId}
+// Fields:
+//   - id, menuDate, mealSlot ('LUNCH' | 'DINNER'), title, notes,
+//     published (bool), foodItemIds (list), updatedByUid, updatedAt
+//
+// Collection: orders (backend-managed cash orders)
+// Document ID: {orderId}
+// Fields:
+//   - id, customerUid, customerName, orderDate, mealSlot, items,
+//     totalAmountInr, paymentMode ('CASH'), paymentStatus, orderStatus,
+//     createdAt, updatedAt
+//
+// Collection: subscriptions (backend-managed monthly mess plans)
+// Document ID: {subscriptionId}
+// Fields:
+//   - id, customerUid, planId, planName, startDate, endDate, totalMeals,
+//     remainingMeals, status, paymentMode, paymentStatus, updatedAt
+//
+// Collection: subscription_plans (backend-managed plan definitions)
+// Document ID: {planId}
+// Fields:
+//   - id, name, mealCoverage, durationDays, priceInr, active (bool)
+//
+// Collection: meal_attendance (backend-managed attendance records)
+// Document ID: {attendanceId}
+// Fields:
+//   - id, customerUid, subscriptionId, mealDate, mealSlot, status,
+//     markedByUid, markedAt
+//
+// Collection: payments (backend-managed cash-only payment ledger)
+// Document ID: {paymentId}
+// Fields:
+//   - id, customerUid, referenceType, referenceId, amountInr,
+//     paymentMode ('CASH'), status, collectedByUid, paidAt
+//
+// Collection: notifications
+// Document ID: {notificationId}
+// Fields:
+//   - id: string (optional/nullable, immutable)
+//   - recipientUid: string (required, immutable)
+//   - title: string (required, immutable)
+//   - body: string (required, immutable)
+//   - type: string (optional/nullable, immutable)
+//   - read: bool (required, client-mutable ONLY by recipient)
+//   - createdAt: string | timestamp (required, immutable)
+//
+// Collection: feedback
+// Document ID: {feedbackId}
+// Fields:
+//   - id: string (optional/nullable, == feedbackId if present)
+//   - customerUid: string (required, == request.auth.uid)
+//   - orderId: string (required, must reference an existing order owned by customerUid)
+//   - rating: int (required, 1..5)
+//   - comment: string (optional/nullable, 0..500 chars)
+//   - createdAt: string | timestamp (required, recent timestamp or ISO-8601 string)
+//
+// Collection: mess_holidays (backend/admin-managed closure calendar)
+// Document ID: {holidayId}
+// Fields:
+//   - id, holidayDate, title/reason, mealSlot, active, createdAt
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userDocExists(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isActiveUser(uid) {
+      return userDocExists(uid) &&
+        get(/databases/$(database)/documents/users/$(uid)).data.active == true;
+    }
+
+    // Verified Admin check: accepts custom claim role == 'ADMIN' (unless deactivated
+    // in users/{uid}) OR backend-managed users/{uid} with role == 'ADMIN' and active == true.
+    function isAdmin() {
+      return isSignedIn() && (
+        (
+          'role' in request.auth.token &&
+          request.auth.token.role == 'ADMIN' &&
+          (!userDocExists(request.auth.uid) || isActiveUser(request.auth.uid))
+        ) ||
+        (
+          userDocExists(request.auth.uid) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN' &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+        )
+      );
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isRecentTimestamp(val) {
+      return val is timestamp &&
+        val > request.time - duration.value(5, 'm') &&
+        val <= request.time + duration.value(5, 'm');
+    }
+
+    function isValidIsoTimestampString(val) {
+      return val is string &&
+        val.size() >= 10 &&
+        val.size() <= 40 &&
+        val.matches('^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}:\\d{2}.*)?$');
+    }
+
+    function isValidDateTimeValue(val) {
+      return isRecentTimestamp(val) || isValidIsoTimestampString(val);
+    }
+
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (
+          data[field] is string &&
+          data[field].size() >= minLen &&
+          data[field].size() <= maxLen
+        );
+    }
+
+    function isValidOptionalPhone(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (
+          data[field] is string &&
+          data[field].size() >= 7 &&
+          data[field].size() <= 20 &&
+          data[field].matches('^\\+?[0-9\\-\\s]{7,20}$')
+        );
+    }
+
+    function isValidDocIdRef(val) {
+      return val is string &&
+        val.size() >= 1 &&
+        val.size() <= 128 &&
+        val.matches('^[A-Za-z0-9_\\-]{1,128}$');
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidCustomerProfileUpdate(uid) {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+          'uid',
+          'fullName',
+          'phone',
+          'address',
+          'mealPreference',
+          'activeSubscriptionId',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields(['uid', 'fullName', 'updatedAt']) &&
+        areImmutableFieldsUnchanged(['uid', 'activeSubscriptionId']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullName',
+          'phone',
+          'address',
+          'mealPreference',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid == uid &&
+        data.uid == resource.data.uid &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 100 &&
+        isValidOptionalPhone(data, 'phone') &&
+        isValidOptionalNullableString(data, 'address', 0, 300) &&
+        (
+          !('mealPreference' in data) ||
+          data.mealPreference == null ||
+          data.mealPreference in ['VEG', 'NON_VEG', 'BOTH']
+        ) &&
+        isValidDateTimeValue(data.updatedAt);
+    }
+
+    function isValidNotificationUpdate() {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+          'id',
+          'recipientUid',
+          'title',
+          'body',
+          'type',
+          'read',
+          'createdAt'
+        ]) &&
+        hasRequiredFields(['recipientUid', 'title', 'body', 'read', 'createdAt']) &&
+        areImmutableFieldsUnchanged([
+          'id',
+          'recipientUid',
+          'title',
+          'body',
+          'type',
+          'createdAt'
+        ]) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+        data.recipientUid == request.auth.uid &&
+        data.read is bool &&
+        isValidOptionalNullableString(data, 'id', 1, 128) &&
+        data.title is string && data.title.size() <= 200 &&
+        data.body is string && data.body.size() <= 2000 &&
+        isValidOptionalNullableString(data, 'type', 1, 64);
+    }
+
+    function isValidFeedbackCreate(feedbackId) {
+      let data = request.resource.data;
+      return hasOnlyAllowedFields([
+          'id',
+          'customerUid',
+          'orderId',
+          'rating',
+          'comment',
+          'createdAt'
+        ]) &&
+        hasRequiredFields(['customerUid', 'orderId', 'rating', 'createdAt']) &&
+        data.customerUid is string &&
+        data.customerUid == request.auth.uid &&
+        (
+          !('id' in data) ||
+          data.id == null ||
+          (data.id is string && data.id == feedbackId && data.id.size() <= 128)
+        ) &&
+        isValidDocIdRef(data.orderId) &&
+        exists(/databases/$(database)/documents/orders/$(data.orderId)) &&
+        get(/databases/$(database)/documents/orders/$(data.orderId)).data.customerUid == request.auth.uid &&
+        data.rating is int &&
+        data.rating >= 1 &&
+        data.rating <= 5 &&
+        isValidOptionalNullableString(data, 'comment', 0, 500) &&
+        isValidDateTimeValue(data.createdAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Users: contains PII (email, phone, fcmToken) and authoritative RBAC fields (role, active).
+    // Strictly owner-or-admin read; all writes are backend-mediated via Admin SDK.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // Customer profiles: owner-or-admin read; owner may update only profile preferences
+    // and contact details (never uid or activeSubscriptionId).
+    match /customer_profiles/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, delete: if false;
+      allow update: if isOwner(uid) &&
+        (!userDocExists(uid) || isActiveUser(uid)) &&
+        isValidCustomerProfileUpdate(uid);
+    }
+
+    // Food catalog: readable by signed-in users; backend/admin-managed only.
+    match /food_items/{itemId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+
+    // Daily menus: published menus readable by signed-in users; unpublished drafts by admin only.
+    match /daily_menus/{menuId} {
+      allow read: if isSignedIn() && (resource.data.published == true || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Cash orders: customer reads only own orders; admin reads all; backend-mediated writes only.
+    match /orders/{orderId} {
+      allow read: if isSignedIn() && (resource.data.customerUid == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Monthly subscriptions: customer reads only own subscriptions; admin reads all; backend-mediated writes only.
+    match /subscriptions/{subscriptionId} {
+      allow read: if isSignedIn() && (resource.data.customerUid == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Subscription plans: active plans readable by signed-in users; inactive plans by admin only.
+    match /subscription_plans/{planId} {
+      allow read: if isSignedIn() && (resource.data.active == true || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Meal attendance: customer reads only own attendance; admin reads all; backend-mediated writes only.
+    match /meal_attendance/{attendanceId} {
+      allow read: if isSignedIn() && (resource.data.customerUid == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // Cash payment ledger: customer reads only own payment records; admin reads all; backend-mediated writes only.
+    match /payments/{paymentId} {
+      allow read: if isSignedIn() && (resource.data.customerUid == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // In-app notifications: recipient reads own notifications; recipient may update only `read` boolean.
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && (resource.data.recipientUid == request.auth.uid || isAdmin());
+      allow create, delete: if false;
+      allow update: if isSignedIn() &&
+        resource.data.recipientUid == request.auth.uid &&
+        (!userDocExists(request.auth.uid) || isActiveUser(request.auth.uid)) &&
+        isValidNotificationUpdate();
+    }
+
+    // Customer feedback: customer reads only own feedback; admin reads all.
+    // Customer may create feedback for their own existing order with rating 1..5 and bounded comment.
+    match /feedback/{feedbackId} {
+      allow read: if isSignedIn() && (resource.data.customerUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        (!userDocExists(request.auth.uid) || isActiveUser(request.auth.uid)) &&
+        isValidFeedbackCreate(feedbackId);
+      allow update, delete: if false;
+    }
+
+    // Mess holidays: closure calendar readable by signed-in users; backend-mediated writes only.
+    match /mess_holidays/{holidayId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if false;
+    }
+
+    // Default deny everything else (including any unlisted collections or nested subcollections).
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
