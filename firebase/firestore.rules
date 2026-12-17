@@ -30,6 +30,9 @@ rules_version = '2';
 //   - phone: string (optional/nullable, 7..20 chars phone pattern)
 //   - address: string (optional/nullable, 0..300 chars)
 //   - mealPreference: string (optional/nullable, 'VEG' | 'NON_VEG' | 'BOTH')
+//   - age: int (optional/nullable, 10..100)
+//   - gender: string (optional/nullable, 1..20 chars)
+//   - avatarUrl: string (optional/nullable, 0..1000 chars)
 //   - activeSubscriptionId: string (optional/nullable, immutable to client)
 //   - updatedAt: string | timestamp (required)
 //
@@ -213,6 +216,9 @@ service cloud.firestore {
           'phone',
           'address',
           'mealPreference',
+          'age',
+          'gender',
+          'avatarUrl',
           'activeSubscriptionId',
           'updatedAt'
         ]) &&
@@ -223,6 +229,9 @@ service cloud.firestore {
           'phone',
           'address',
           'mealPreference',
+          'age',
+          'gender',
+          'avatarUrl',
           'updatedAt'
         ]) &&
         data.uid is string &&
@@ -238,6 +247,13 @@ service cloud.firestore {
           data.mealPreference == null ||
           data.mealPreference in ['VEG', 'NON_VEG', 'BOTH']
         ) &&
+        (
+          !('age' in data) ||
+          data.age == null ||
+          (data.age is int && data.age >= 10 && data.age <= 100)
+        ) &&
+        isValidOptionalNullableString(data, 'gender', 1, 20) &&
+        isValidOptionalNullableString(data, 'avatarUrl', 0, 1000) &&
         isValidDateTimeValue(data.updatedAt);
     }
 

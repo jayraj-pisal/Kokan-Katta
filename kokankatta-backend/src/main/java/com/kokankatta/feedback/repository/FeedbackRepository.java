@@ -7,4 +7,6 @@ import java.util.List;
 public interface FeedbackRepository {
 
     List<CustomerFeedback> findByCustomerUid(String customerUid);
+
+    void save(CustomerFeedback feedback);
 }

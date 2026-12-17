@@ -16,6 +16,9 @@ public class CustomerProfile {
     private String phone;
     private String address;
     private String mealPreference;
+    private Integer age;
+    private String gender;
+    private String avatarUrl;
     private String activeSubscriptionId;
     private String updatedAt;
 }

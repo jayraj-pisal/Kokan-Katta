@@ -25,4 +25,9 @@ public class FirestoreFeedbackRepository implements FeedbackRepository {
                 .whereEqualTo("customerUid", customerUid);
         return firestoreService.query(query, CustomerFeedback.class);
     }
+
+    @Override
+    public void save(CustomerFeedback feedback) {
+        firestoreService.save(FirestoreCollections.FEEDBACK, feedback.getId(), feedback);
+    }
 }

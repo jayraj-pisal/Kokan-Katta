@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 @RequiredArgsConstructor
@@ -36,5 +37,34 @@ public class FirestoreMenuRepository implements MenuRepository {
         Query query = firestoreService.collection(FirestoreCollections.FOOD_ITEMS)
                 .whereEqualTo("available", true);
         return firestoreService.query(query, FoodItem.class);
+    }
+
+    @Override
+    public List<FoodItem> findAllFoodItems() {
+        if (!firestoreService.isAvailable()) {
+            return Collections.emptyList();
+        }
+        return firestoreService.query(
+                firestoreService.collection(FirestoreCollections.FOOD_ITEMS),
+                FoodItem.class
+        );
+    }
+
+    @Override
+    public Optional<FoodItem> findFoodItemById(String id) {
+        if (!firestoreService.isAvailable()) {
+            return Optional.empty();
+        }
+        return firestoreService.findById(FirestoreCollections.FOOD_ITEMS, id, FoodItem.class);
+    }
+
+    @Override
+    public void saveFoodItem(FoodItem item) {
+        firestoreService.save(FirestoreCollections.FOOD_ITEMS, item.getId(), item);
+    }
+
+    @Override
+    public void saveDailyMenu(DailyMenu menu) {
+        firestoreService.save(FirestoreCollections.DAILY_MENUS, menu.getId(), menu);
     }
 }

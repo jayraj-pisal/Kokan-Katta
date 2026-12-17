@@ -45,4 +45,25 @@ public class FirestoreUserRepository implements UserRepository {
     public void saveUser(UserAccount userAccount) {
         firestoreService.save(FirestoreCollections.USERS, userAccount.getUid(), userAccount);
     }
+
+    @Override
+    public void saveCustomerProfile(CustomerProfile customerProfile) {
+        firestoreService.save(FirestoreCollections.CUSTOMER_PROFILES, customerProfile.getUid(), customerProfile);
+    }
+
+    @Override
+    public void updateUserAndProfile(UserAccount userAccount, CustomerProfile customerProfile) {
+        firestoreService.runBatch(batch -> {
+            batch.set(
+                    firestoreService.document(FirestoreCollections.USERS, userAccount.getUid()),
+                    userAccount
+            );
+            if (customerProfile != null) {
+                batch.set(
+                        firestoreService.document(FirestoreCollections.CUSTOMER_PROFILES, customerProfile.getUid()),
+                        customerProfile
+                );
+            }
+        });
+    }
 }

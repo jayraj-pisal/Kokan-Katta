@@ -20,9 +20,15 @@ public class AuthService {
     ) {
         String fullName = request != null ? request.getFullName() : null;
         String phone = request != null ? request.getPhone() : null;
+        String address = request != null ? request.getAddress() : null;
+        Integer age = request != null ? request.getAge() : null;
+        String gender = request != null ? request.getGender() : null;
+        String mealPreference = request != null ? request.getMealPreference() : null;
         String fcmToken = request != null ? request.getFcmToken() : null;
 
-        UserAccount account = userService.provisionIfAbsent(principal, fullName, phone, fcmToken);
+        UserAccount account = userService.provisionIfAbsent(
+                principal, fullName, phone, address, age, gender, mealPreference, fcmToken
+        );
 
         return AuthVerifyResponse.builder()
                 .uid(account.getUid())

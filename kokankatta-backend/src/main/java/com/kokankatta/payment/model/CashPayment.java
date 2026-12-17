@@ -12,9 +12,12 @@ import lombok.NoArgsConstructor;
 public class CashPayment {
 
     private String id;
+    private String receiptNumber;
     private String customerUid;
     private String referenceType;
     private String referenceId;
+    private String title;
+    private String paymentLocation;
     private double amountInr;
     private String paymentMode;
     private String status;

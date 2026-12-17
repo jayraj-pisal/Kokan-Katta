@@ -14,4 +14,8 @@ public interface UserRepository {
     void createUserWithProfile(UserAccount userAccount, CustomerProfile customerProfile);
 
     void saveUser(UserAccount userAccount);
+
+    void saveCustomerProfile(CustomerProfile customerProfile);
+
+    void updateUserAndProfile(UserAccount userAccount, CustomerProfile customerProfile);
 }

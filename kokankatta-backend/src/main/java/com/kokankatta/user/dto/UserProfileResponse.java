@@ -16,5 +16,8 @@ public class UserProfileResponse {
     private final boolean active;
     private final String address;
     private final String mealPreference;
+    private final Integer age;
+    private final String gender;
+    private final String avatarUrl;
     private final String activeSubscriptionId;
 }

@@ -7,4 +7,6 @@ import java.util.List;
 public interface PaymentRepository {
 
     List<CashPayment> findByCustomerUid(String customerUid);
+
+    void save(CashPayment payment);
 }

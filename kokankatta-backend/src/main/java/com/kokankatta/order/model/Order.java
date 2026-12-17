@@ -14,8 +14,10 @@ import java.util.List;
 public class Order {
 
     private String id;
+    private String orderNumber;
     private String customerUid;
     private String customerName;
+    private String customerPhone;
     private String orderDate;
     private String mealSlot;
     private List<OrderLineItem> items;
@@ -23,8 +25,15 @@ public class Order {
     private String paymentMode;
     private String paymentStatus;
     private String orderStatus;
+    private String notes;
+    private String estimatedReadyTime;
     private String createdAt;
     private String updatedAt;
+    private String confirmedAt;
+    private String preparingAt;
+    private String readyAt;
+    private String deliveredAt;
+    private String cancelledAt;
 
     @Data
     @Builder

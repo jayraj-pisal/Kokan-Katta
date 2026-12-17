@@ -8,7 +8,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 @RequiredArgsConstructor
@@ -23,7 +25,9 @@ public class FirestoreOrderRepository implements OrderRepository {
         }
         Query query = firestoreService.collection(FirestoreCollections.ORDERS)
                 .whereEqualTo("customerUid", customerUid);
-        return firestoreService.query(query, Order.class);
+        return firestoreService.query(query, Order.class).stream()
+                .sorted(Comparator.comparing(Order::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
     }
 
     @Override
@@ -34,5 +38,31 @@ public class FirestoreOrderRepository implements OrderRepository {
         Query query = firestoreService.collection(FirestoreCollections.ORDERS)
                 .whereEqualTo("orderDate", isoDate);
         return firestoreService.query(query, Order.class);
+    }
+
+    @Override
+    public List<Order> findAllOrders() {
+        if (!firestoreService.isAvailable()) {
+            return Collections.emptyList();
+        }
+        return firestoreService.query(
+                        firestoreService.collection(FirestoreCollections.ORDERS),
+                        Order.class
+                ).stream()
+                .sorted(Comparator.comparing(Order::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+    }
+
+    @Override
+    public Optional<Order> findById(String orderId) {
+        if (!firestoreService.isAvailable()) {
+            return Optional.empty();
+        }
+        return firestoreService.findById(FirestoreCollections.ORDERS, orderId, Order.class);
+    }
+
+    @Override
+    public void save(Order order) {
+        firestoreService.save(FirestoreCollections.ORDERS, order.getId(), order);
     }
 }

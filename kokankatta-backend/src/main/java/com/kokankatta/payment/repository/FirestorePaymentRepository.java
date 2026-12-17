@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 @Repository
@@ -23,6 +24,13 @@ public class FirestorePaymentRepository implements PaymentRepository {
         }
         Query query = firestoreService.collection(FirestoreCollections.PAYMENTS)
                 .whereEqualTo("customerUid", customerUid);
-        return firestoreService.query(query, CashPayment.class);
+        return firestoreService.query(query, CashPayment.class).stream()
+                .sorted(Comparator.comparing(CashPayment::getPaidAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .toList();
+    }
+
+    @Override
+    public void save(CashPayment payment) {
+        firestoreService.save(FirestoreCollections.PAYMENTS, payment.getId(), payment);
     }
 }

@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -20,6 +22,9 @@ public class FoodItem {
     private double priceInr;
     private boolean vegetarian;
     private boolean available;
+    private Integer remainingCount;
+    private String cutoffTime;
     private String imageUrl;
+    private List<String> tags;
     private String updatedAt;
 }

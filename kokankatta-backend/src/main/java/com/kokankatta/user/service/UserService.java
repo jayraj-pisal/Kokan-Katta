@@ -2,6 +2,7 @@ package com.kokankatta.user.service;
 
 import com.kokankatta.common.constants.UserRole;
 import com.kokankatta.security.FirebaseUserPrincipal;
+import com.kokankatta.user.dto.UpdateProfileRequest;
 import com.kokankatta.user.dto.UserProfileResponse;
 import com.kokankatta.user.model.CustomerProfile;
 import com.kokankatta.user.model.UserAccount;
@@ -34,23 +35,17 @@ public class UserService {
 
         CustomerProfile profile = customerOpt.orElse(null);
 
-        return UserProfileResponse.builder()
-                .uid(user.getUid())
-                .email(user.getEmail())
-                .fullName(user.getFullName())
-                .phone(user.getPhone())
-                .role(principal.getRole())
-                .active(user.isActive())
-                .address(profile != null ? profile.getAddress() : null)
-                .mealPreference(profile != null ? profile.getMealPreference() : null)
-                .activeSubscriptionId(profile != null ? profile.getActiveSubscriptionId() : null)
-                .build();
+        return toProfileResponse(user, profile, principal.getRole());
     }
 
     public UserAccount provisionIfAbsent(
             FirebaseUserPrincipal principal,
             String fullName,
             String phone,
+            String address,
+            Integer age,
+            String gender,
+            String mealPreference,
             String fcmToken
     ) {
         Optional<UserAccount> existing = userRepository.findUserByUid(principal.getUid());
@@ -58,8 +53,20 @@ public class UserService {
 
         if (existing.isPresent()) {
             UserAccount account = existing.get();
+            boolean changed = false;
             if (fcmToken != null && !fcmToken.isBlank() && !fcmToken.equals(account.getFcmToken())) {
                 account.setFcmToken(fcmToken);
+                changed = true;
+            }
+            if (fullName != null && !fullName.isBlank() && !fullName.equals(account.getFullName())) {
+                account.setFullName(fullName.trim());
+                changed = true;
+            }
+            if (phone != null && !phone.isBlank() && !phone.equals(account.getPhone())) {
+                account.setPhone(phone.trim());
+                changed = true;
+            }
+            if (changed) {
                 account.setUpdatedAt(now);
                 userRepository.saveUser(account);
             }
@@ -67,14 +74,14 @@ public class UserService {
         }
 
         String resolvedName = (fullName != null && !fullName.isBlank())
-                ? fullName
+                ? fullName.trim()
                 : (principal.getDisplayName() != null ? principal.getDisplayName() : "KokanKatta User");
 
         UserAccount newUser = UserAccount.builder()
                 .uid(principal.getUid())
                 .email(principal.getEmail())
                 .fullName(resolvedName)
-                .phone(phone)
+                .phone(phone != null && !phone.isBlank() ? phone.trim() : null)
                 .role(principal.getRole())
                 .active(true)
                 .fcmToken(fcmToken)
@@ -86,13 +93,95 @@ public class UserService {
                 ? CustomerProfile.builder()
                 .uid(principal.getUid())
                 .fullName(resolvedName)
-                .phone(phone)
-                .mealPreference("BOTH")
+                .phone(phone != null && !phone.isBlank() ? phone.trim() : null)
+                .address(address != null && !address.isBlank() ? address.trim() : null)
+                .mealPreference(mealPreference != null && !mealPreference.isBlank() ? mealPreference : "BOTH")
+                .age(age)
+                .gender(gender != null && !gender.isBlank() ? gender.trim() : null)
                 .updatedAt(now)
                 .build()
                 : null;
 
         userRepository.createUserWithProfile(newUser, customerProfile);
         return newUser;
+    }
+
+    public UserProfileResponse updateCurrentUserProfile(
+            FirebaseUserPrincipal principal,
+            UpdateProfileRequest request
+    ) {
+        String now = Instant.now().toString();
+        UserAccount user = userRepository.findUserByUid(principal.getUid())
+                .orElseGet(() -> UserAccount.builder()
+                        .uid(principal.getUid())
+                        .email(principal.getEmail())
+                        .fullName(principal.getDisplayName() != null ? principal.getDisplayName() : "KokanKatta User")
+                        .role(principal.getRole())
+                        .active(true)
+                        .createdAt(now)
+                        .build());
+
+        if (request.getFullName() != null && !request.getFullName().isBlank()) {
+            user.setFullName(request.getFullName().trim());
+        }
+        if (request.getPhone() != null) {
+            user.setPhone(request.getPhone().isBlank() ? null : request.getPhone().trim());
+        }
+        user.setUpdatedAt(now);
+
+        CustomerProfile profile = null;
+        if (principal.getRole() == UserRole.CUSTOMER) {
+            profile = userRepository.findCustomerProfileByUid(principal.getUid())
+                    .orElseGet(() -> CustomerProfile.builder()
+                            .uid(principal.getUid())
+                            .mealPreference("BOTH")
+                            .build());
+            profile.setFullName(user.getFullName());
+            profile.setPhone(user.getPhone());
+            if (request.getAddress() != null) {
+                profile.setAddress(request.getAddress().isBlank() ? null : request.getAddress().trim());
+            }
+            if (request.getMealPreference() != null && !request.getMealPreference().isBlank()) {
+                profile.setMealPreference(request.getMealPreference());
+            }
+            if (request.getAge() != null) {
+                profile.setAge(request.getAge());
+            }
+            if (request.getGender() != null) {
+                profile.setGender(request.getGender().isBlank() ? null : request.getGender().trim());
+            }
+            if (request.getAvatarUrl() != null) {
+                profile.setAvatarUrl(request.getAvatarUrl().isBlank() ? null : request.getAvatarUrl().trim());
+            }
+            profile.setUpdatedAt(now);
+        }
+
+        userRepository.updateUserAndProfile(user, profile);
+        return toProfileResponse(user, profile, principal.getRole());
+    }
+
+    public void updateFcmToken(String uid, String fcmToken) {
+        userRepository.findUserByUid(uid).ifPresent(user -> {
+            user.setFcmToken(fcmToken);
+            user.setUpdatedAt(Instant.now().toString());
+            userRepository.saveUser(user);
+        });
+    }
+
+    private UserProfileResponse toProfileResponse(UserAccount user, CustomerProfile profile, UserRole role) {
+        return UserProfileResponse.builder()
+                .uid(user.getUid())
+                .email(user.getEmail())
+                .fullName(user.getFullName())
+                .phone(user.getPhone())
+                .role(role)
+                .active(user.isActive())
+                .address(profile != null ? profile.getAddress() : null)
+                .mealPreference(profile != null ? profile.getMealPreference() : null)
+                .age(profile != null ? profile.getAge() : null)
+                .gender(profile != null ? profile.getGender() : null)
+                .avatarUrl(profile != null ? profile.getAvatarUrl() : null)
+                .activeSubscriptionId(profile != null ? profile.getActiveSubscriptionId() : null)
+                .build();
     }
 }
